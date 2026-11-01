@@ -1,0 +1,10 @@
+{
+  "name": "sites-worker-esm-starter",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/test.mjs",
+    "validate": "node scripts/validate-artifact.mjs"
+  }
+}
