@@ -23,3 +23,10 @@ assert.equal(
 );
 
 console.log("Artifact is valid ESM and exports default.fetch");
+const homepage=await workerModule.default.fetch(new Request('https://artifact.test/'),{});
+assert.equal(homepage.status,200,'bundled home page must be available');
+const html=await homepage.text();assert(html.includes('我们的森林'));assert(!html.includes('data-mode='));
+for(const path of ['/app.js','/style.css','/assets/oak.png','/assets/pine.png','/assets/sakura.png']){
+ const res=await workerModule.default.fetch(new Request('https://artifact.test'+path),{});assert.equal(res.status,200,`missing bundled asset: ${path}`);assert((await res.arrayBuffer()).byteLength>0);
+}
+console.log('All application assets are embedded and served from the same origin.');
