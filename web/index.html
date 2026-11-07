@@ -12,7 +12,7 @@
       name="description"
       content="邀请伙伴加入同一片森林，各自选择时长、独立种树，看见彼此的专注与收获。"
     />
-    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/style.css?v=forest-weather-1" />
   </head>
   <body>
     <aside class="sidebar">
@@ -75,7 +75,9 @@
                 ><i></i><span id="status">正在打开森林</span></span
               ><span id="tree-label">NO. 01 / 晴空橡树</span>
             </div>
-            <div class="garden-scene">
+            <div class="garden-scene weather-scene" data-weather-scene>
+              <button type="button" class="weather-badge" data-weather-open>设置天气</button>
+              <canvas class="weather-particles" aria-hidden="true"></canvas>
               <div class="orbit orbit-a"></div>
               <div class="orbit orbit-b"></div>
               <span class="spark s1">✦</span><span class="spark s2">·</span
@@ -206,6 +208,14 @@
         <div class="eyebrow">EVERY MOMENT TAKES ROOT</div>
         <h1>你们的时间，<wbr />长成同一片森林<span>。</span></h1>
         <p class="subtitle">树上有不同的名字，也有各自认真生活的故事。</p>
+        <div class="forest-weather weather-scene" data-weather-scene>
+          <div class="weather-hills" aria-hidden="true"></div>
+          <img src="/assets/pine.png" alt="" />
+          <img src="/assets/oak.png" alt="" />
+          <img src="/assets/sakura.png" alt="" />
+          <canvas class="weather-particles" aria-hidden="true"></canvas>
+          <button type="button" class="weather-badge" data-weather-open>设置天气</button>
+        </div>
         <div id="forest-summary" class="forest-summary"></div>
         <div class="forest-filters" role="group" aria-label="森林树木筛选">
           <button data-filter="all" class="active">全部树木</button
@@ -302,6 +312,50 @@
       </section>
     </div>
     <div id="toast" role="status" aria-live="polite"></div>
-    <script src="/app.js"></script>
+    <dialog id="weather-settings" aria-labelledby="weather-title">
+      <div class="weather-heading">
+        <h2 id="weather-title">森林天气</h2>
+        <form method="dialog"><button type="submit" class="weather-close" aria-label="关闭天气设置">×</button></form>
+      </div>
+      <p id="weather-status" role="status">选择地点后，森林会随当地天气变化。</p>
+      <form id="weather-city-form">
+        <label for="weather-city">搜索城市</label>
+        <div class="weather-search">
+          <input id="weather-city" type="search" minlength="2" maxlength="60" required placeholder="例如 杭州" />
+          <button type="submit">搜索</button>
+        </div>
+      </form>
+      <ul id="weather-cities" aria-label="城市搜索结果"></ul>
+      <div class="weather-options">
+        <button type="button" id="weather-locate">使用当前位置</button>
+        <button type="button" id="weather-clear" hidden>取消天气同步</button>
+      </div>
+      <p class="weather-note">定位查询只发送保留一位小数的坐标。所选区域保存在本机，伙伴各自设置。</p>
+      <div class="weather-options">
+        <label for="weather-motion">动效</label>
+        <select id="weather-motion">
+          <option value="full">完整</option>
+          <option value="light">轻量</option>
+          <option value="off">关闭</option>
+        </select>
+      </div>
+      <div class="weather-options">
+        <label for="weather-demo">预览场景</label>
+        <select id="weather-demo">
+          <option value="">跟随现实</option>
+          <option value="clear">晴天</option>
+          <option value="cloudy">多云</option>
+          <option value="overcast">阴天</option>
+          <option value="rain">小雨</option>
+          <option value="downpour">大雨</option>
+          <option value="snow">下雪</option>
+          <option value="fog">薄雾</option>
+          <option value="night">雨夜</option>
+        </select>
+      </div>
+      <p class="weather-note">天气场景基于 <a href="https://open-meteo.com/" target="_blank" rel="noopener noreferrer">Open-Meteo</a> 的数据。城市数据来自 <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer">GeoNames</a>，采用 <a href="https://creativecommons.org/licenses/by/4.0/deed.zh-hans" target="_blank" rel="noopener noreferrer">CC BY 4.0</a> 许可。</p>
+    </dialog>
+    <script src="/app.js?v=shared-forest-2.0.1"></script>
+    <script type="module" src="/weather.js?v=1"></script>
   </body>
 </html>

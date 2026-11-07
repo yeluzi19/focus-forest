@@ -76,7 +76,7 @@ const port = Number(process.env.FOREST_PORT || 4175),
 const server = http.createServer(async (req, res) => {
   try {
     const url = new URL(req.url, `http://127.0.0.1:${port}`);
-    if (url.pathname === "/api") {
+    if (url.pathname === "/api" || url.pathname.startsWith("/api/weather")) {
       const parts = [];
       let size = 0;
       for await (const part of req) {

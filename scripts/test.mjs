@@ -360,6 +360,48 @@ try {
       assert(!html.includes("一起开始专注"));
     },
   );
+  await check('cached room clients receive an upgrade instruction and new pages bypass old asset caches', async()=>{
+    const response=await call('old','get',{code:'765432'});
+    assert.equal(response.ok,false);assert(response.error.includes('刷新'));
+    assert((await call('old','snapshot')).active);
+    const html = await readFile("web/index.html", "utf8");
+    assert(html.includes("/app.js?v=shared-forest-2.0.1"));
+    assert(html.includes("/style.css?v=forest-weather-1"));
+    assert(html.includes("/weather.js?v=1"));
+  });
+  await check("weather queries validate coordinates, round location and handle provider failure", async () => {
+    const get = (path) => worker.fetch(new Request("https://forest.test/api/weather" + path), {});
+    const realFetch = globalThis.fetch;
+    const upstream = [];
+    globalThis.fetch = async (url) => {
+      upstream.push(url);
+      if (url.pathname === "/v1/search") return Response.json({
+        results: [{ name: "杭州", admin1: "浙江", country: "中国", latitude: 30.2765, longitude: 120.1551 }],
+      });
+      if (url.searchParams.get("latitude") === "0.0") return new Response(null, { status: 503 });
+      return Response.json({
+        current: { weather_code: 61, temperature_2m: 18, is_day: 1, time: 1794000000 },
+        daily: { sunrise: [1793990000], sunset: [1794030000] },
+      });
+    };
+    try {
+      assert.equal((await get("?lat=&lon=120")).status, 400);
+      assert.equal((await get("?lat=91&lon=120")).status, 400);
+      assert.equal(upstream.length, 0);
+      const { cities } = await (await get("/cities?q=杭州")).json();
+      assert.deepEqual(cities, [{ name: "杭州", region: "浙江 · 中国", lat: 30.3, lon: 120.2 }]);
+      const data = await (await get("?lat=30.2765&lon=120.1551")).json();
+      assert.equal(data.code, 61);
+      assert.equal(data.observedAt, 1794000000000);
+      assert.equal(upstream[1].searchParams.get("latitude"), "30.3");
+      assert.equal(upstream[1].searchParams.get("longitude"), "120.2");
+      assert.deepEqual(await (await get("?lat=30.3&lon=120.2")).json(), data);
+      assert.equal(upstream.length, 2);
+      assert.equal((await get("?lat=0&lon=0")).status, 503);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
   console.log(
     `\n${passed} shared-forest integration checks passed against actual SQLite migrations.`,
   );
