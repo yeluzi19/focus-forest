@@ -2,7 +2,8 @@
   "use strict";
   const $ = (s) => document.querySelector(s),
     $$ = (s) => [...document.querySelectorAll(s)],
-    names = { oak: "晴空橡树", pine: "山间青松", sakura: "晚风樱花" };
+    plants = window.TongpinPlants,
+    names = Object.fromEntries(plants.map((p) => [p.id, p.name]));
   const load = (key, fallback) => {
     try {
       return JSON.parse(localStorage.getItem(key)) ?? fallback;
@@ -11,15 +12,19 @@
     }
   };
   const prefs = load("tp-forest-preferences", {});
+  const goalTypes = ["学习", "运动", "休息", "阅读"];
   const state = {
     tab: "plant",
     minutes: prefs.minutes || 25,
-    tree: prefs.tree || "oak",
+    tree: names[prefs.tree] ? prefs.tree : "oak",
     data: null,
     ready: false,
     filter: "all",
     busy: false,
     healthy: false,
+    goalType: [...goalTypes, "自定义"].includes(prefs.goalType) ? prefs.goalType : "学习",
+    customGoal: typeof prefs.customGoal === "string" ? prefs.customGoal.slice(0,120) : "",
+    mode: prefs.mode === "stopwatch" ? "stopwatch" : "countdown",
   };
   let offset = 0,
     flight = null,
@@ -49,6 +54,7 @@
     `${String(Math.floor(s / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
   const date = (t) => new Date(t).toLocaleDateString("zh-CN");
   const day = (t) => new Date(t).toLocaleDateString("zh-CN");
+  const durationLabel = t => t.quick ? '10秒体验树' : t.mode === 'stopwatch' ? (t.status==='growing' ? '正计时' : '正计时 · '+Math.floor((t.finishedAt-t.startedAt)/60000)+'分'+Math.floor((t.finishedAt-t.startedAt)%60000/1000)+'秒') : t.minutes+' 分钟';
   function toast(message) {
     $("#toast").textContent = message;
     $("#toast").classList.add("visible");
@@ -93,7 +99,7 @@
     try {
       localStorage.setItem(
         "tp-forest-preferences",
-        JSON.stringify({ minutes: state.minutes, tree: state.tree }),
+        JSON.stringify({ minutes: state.minutes, tree: state.tree, goalType: state.goalType, customGoal: state.customGoal, mode: state.mode }),
       );
     } catch {}
   }
@@ -138,6 +144,7 @@
     if (signature !== remotePrefs && !dirtyPrefs) {
       if (Number.isInteger(p.minutes)) state.minutes = p.minutes;
       if (names[p.tree]) state.tree = p.tree;
+      if (p.mode === 'stopwatch' || p.mode === 'countdown') state.mode=p.mode;
       remotePrefs = signature;
       savePrefs();
     }
@@ -223,9 +230,22 @@
   function renderControls() {
     const active = state.data?.active,
       locked = !!active || state.busy;
+    const mode=active?.mode || state.mode, stopwatch=mode==='stopwatch';
+    $$('[data-mode]').forEach(b=>{b.disabled=locked;b.setAttribute('aria-pressed',String(b.dataset.mode===mode));});
+    $('.durations').hidden=stopwatch;$('#duration-title').hidden=stopwatch;
+    $('#custom-minutes').closest('label').hidden=stopwatch;
+    $('#stopwatch-tip').hidden=!stopwatch;$('.demo-control').hidden=stopwatch;
+    $('#finish-stopwatch').hidden=!active||!stopwatch;$('#finish-stopwatch').disabled=state.busy;
+    if(state.data){const account=state.data.me.account;$('#auth-open').textContent=account?'我的账号':'登录 / 注册';$('#account-title').textContent=account?'已登录：'+account:'为你的森林设置账号';$('#account-description').textContent=account?'在其他设备输入同一账号和密码，继续照顾同一片森林。':'在当前浏览器注册，会保留已有森林、伙伴和记录。其他设备登录同一账号即可继续。';$('#account-register').hidden=!!account;$('#account-login').hidden=!!account;$('#account-password').hidden=!account;$('#account-logout').hidden=!account;}
+    if(state.data){$('#iphone-status').textContent=!state.data.me.account?'请先注册或登录，再建立自己的自动化连接。':state.data.me.iphoneAutomation?'状态查询凭证有效至 '+date(state.data.me.iphoneAutomation)+'；是否已配置手机自动化需在快捷指令中确认。':'尚未建立自动化连接。';$('#iphone-revoke').disabled=!state.data.me.iphoneAutomation||state.busy;$('#iphone-configure').disabled=state.busy;}
     $$("[data-minutes],[data-tree]").forEach((b) => (b.disabled = locked));
     $("#custom-minutes").disabled = locked;
     $("#goal").disabled = locked;
+    $("#goal-type").disabled = locked;
+    const goalType = active ? (goalTypes.includes(active.goal) ? active.goal : "自定义") : state.goalType;
+    $("#goal-type").value = goalType;
+    $("#custom-goal-field").hidden = goalType !== "自定义";
+    if (document.activeElement !== $("#goal")) $("#goal").value = active ? active.goal : state.customGoal;
     $("#quick-demo").disabled = locked;
     $("#plant-start").disabled =
       !state.ready ||
@@ -233,12 +253,13 @@
       !!active ||
       !Number.isInteger(state.minutes) ||
       state.minutes < 1 ||
-      state.minutes > 180;
+      state.minutes > 180 ||
+      (state.goalType === "自定义" && !state.customGoal.trim());
     $("#plant-start").textContent = active
       ? "这棵树正在生长"
       : state.busy
         ? "正在和森林确认…"
-        : "种下小树，开始专注 ↗";
+      : "种下植物，开始专注 ↗";
     $("#abandon").hidden = !active;
     $("#abandon").disabled = state.busy;
     $$("[data-minutes]").forEach((b) =>
@@ -247,12 +268,15 @@
         +b.dataset.minutes === (active?.minutes || state.minutes),
       ),
     );
-    $$("[data-tree]").forEach((b) =>
+    $$("[data-tree]").forEach((b) => {
       b.classList.toggle(
         "chosen",
         b.dataset.tree === (active?.tree || state.tree),
-      ),
-    );
+      );
+      b.setAttribute("aria-pressed", String(b.dataset.tree === (active?.tree || state.tree)));
+    });
+    const chosenPlant = plants.find((p) => p.id === (active?.tree || state.tree));
+    $("#plant-description").textContent = `${chosenPlant.note} · 建议 ${chosenPlant.minutes} 分钟（可自选时长）`;
     if (document.activeElement !== $("#custom-minutes"))
       $("#custom-minutes").value = active?.minutes || state.minutes;
     if (active && document.activeElement !== $("#goal"))
@@ -262,15 +286,16 @@
   }
   function memberMarkup(member) {
     const active = member.active;
-    return `<article class="companion-card ${active ? "growing-member" : ""}"><div class="companion-top"><span class="avatar">${escape(member.name[0])}</span><div><h3>${escape(member.name)}${member.isMe ? " <small>· 我</small>" : ""}</h3><span class="member-state">${active ? "正在种树" : "暂未种树 · 按自己的节奏来"}</span></div>${active ? `<img src="/assets/${active.tree}.png" alt="${names[active.tree]}">` : '<span class="rest-leaf">✧</span>'}</div>${active ? `<div class="member-detail"><span>${names[active.tree]} · ${active.quick ? "10秒体验树" : active.minutes + "分钟"}</span><b class="member-countdown" data-end="${active.endsAt}">${clock(remaining(active.endsAt))}</b></div><p class="member-goal">${escape(active.goal || "正在给重要的事一点时间")}</p>` : '<p class="member-goal">森林一直都在，不用等对方开始。</p>'}</article>`;
+    return `<article class="companion-card ${active ? "growing-member" : ""}"><div class="companion-top"><span class="avatar">${escape(member.name[0])}</span><div><h3>${escape(member.name)}${member.isMe ? " <small>· 我</small>" : ""}</h3><span class="member-state">${active ? "正在种树" : "暂未种树 · 按自己的节奏来"}</span></div>${active ? `<img src="/assets/${active.tree}.png" alt="${names[active.tree]}">` : '<span class="rest-leaf">✧</span>'}</div>${active ? `<div class="member-detail"><span>${names[active.tree]} · ${durationLabel(active)}</span><b class="member-countdown" ${active.mode==='stopwatch'?'data-start="'+active.startedAt+'"':'data-end="'+active.endsAt+'"'}></b></div><p class="member-goal">${escape(active.goal || "正在给重要的事一点时间")}</p>` : '<p class="member-goal">森林一直都在，不用等对方开始。</p>'}</article>`;
   }
   function render() {
     const data = state.data,
       active = data?.active,
       tree = active?.tree || state.tree;
     $("#hero-tree").src = `/assets/${tree}.png`;
+    $("#hero-tree").alt = `${names[tree]}生长在一小块浮岛上`;
     $("#tree-label").textContent =
-      `NO. 0${Object.keys(names).indexOf(tree) + 1} / ${names[tree]}`;
+      `NO. ${String(Object.keys(names).indexOf(tree) + 1).padStart(2, "0")} / ${names[tree]}`;
     if (data) {
       $("#account-name").innerHTML =
         `${escape(data.me.name)}<small>各自专注，一起生长</small>`;
@@ -315,15 +340,17 @@
           ? 10
           : active.minutes * 60
         : state.minutes * 60;
-    const seconds = active
+    const stopwatch=(active?.mode||state.mode)==='stopwatch';
+    const seconds = stopwatch ? (active ? Math.max(0,Math.floor((Math.min(Date.now()+offset,active.endsAt)-active.startedAt)/1000)) : 0) : active
       ? Math.min(duration, remaining(active.endsAt))
       : Math.max(0, state.minutes * 60);
     $("#timer").textContent = clock(seconds);
-    $("#progress-fill").style.width = active
+    $('#timer').setAttribute('aria-label',stopwatch?'我的专注已用时间':'我的专注剩余时间');
+    $("#progress-fill").style.width = active && !stopwatch
       ? `${Math.min(100, (1 - seconds / duration) * 100)}%`
       : "0";
     $("#status").textContent = active
-      ? seconds
+      ? stopwatch ? "正计时 · 慢慢生长" : seconds
         ? "我的小树正在生长"
         : "正在确认收获，请稍候"
       : state.ready
@@ -333,11 +360,11 @@
       ? active.goal || "你在专注，树也在悄悄长大"
       : "放下纷扰，留一点时间给自己";
     $$(".member-countdown").forEach(
-      (el) => (el.textContent = clock(remaining(Number(el.dataset.end)))),
+      (el) => (el.textContent = el.dataset.start ? clock(Math.max(0,Math.floor((Date.now()+offset-Number(el.dataset.start))/1000)))+' 已专注' : clock(remaining(Number(el.dataset.end)))),
     );
   }
   function forestCard(tree) {
-    return `<article class="forest-item ${tree.status === "growing" ? "growing-tree" : ""}"><span class="tree-owner">${escape(tree.grower)}${tree.isMe ? " · 我" : ""}</span><img src="/assets/${tree.tree}.png" alt="${names[tree.tree]}"><h3>${names[tree.tree]}</h3><p>${tree.status === "growing" ? '<span class="member-countdown" data-end="' + tree.endsAt + '">' + clock(remaining(tree.endsAt)) + "</span> · 正在生长" : date(tree.finishedAt) + " · " + (tree.quick ? "体验树" : tree.minutes + " 分钟")}</p><p class="tree-goal">${escape(tree.goal || "给重要的事一点时间")}</p></article>`;
+    return `<article class="forest-item ${tree.status === "growing" ? "growing-tree" : ""}"><span class="tree-owner">${escape(tree.grower)}${tree.isMe ? " · 我" : ""}</span><img src="/assets/${tree.tree}.png" alt="${names[tree.tree]}"><h3>${names[tree.tree]}</h3><p>${tree.status==='growing'?'正在生长':date(tree.finishedAt)} · ${durationLabel(tree)}</p><p class="tree-goal">${escape(tree.goal || "给重要的事一点时间")}</p></article>`;
   }
   function personalRows() {
     const data = state.data;
@@ -382,9 +409,7 @@
         (t) =>
           state.filter === "all" || (state.filter === "me" ? t.isMe : !t.isMe),
       );
-    $("#forest-grid").innerHTML = filtered.length
-      ? filtered.map(forestCard).join("")
-      : '<div class="empty"><img src="/assets/oak.png" alt="等待种下的小树"><h3>这里，等着你们下一棵树</h3><p>每一次专注，都在同一片森林生根。</p><button class="primary" id="empty-plant">去种一棵树 ↗</button></div>';
+    explorer.update(data, state.filter, state.tab === "forest");
     $("#home-forest").innerHTML = all.length
       ? all.slice(0, 6).map(forestCard).join("")
       : '<div class="forest-empty-note">第一棵树，还在等一段认真度过的时间。完成专注后，你和伙伴的树都会出现在这里。</div>';
@@ -393,7 +418,7 @@
       ? records
           .map(
             (r) =>
-              `<div class="history-row"><img src="/assets/${r.tree}.png" alt="${names[r.tree]}"><div><h3>${r.status === "completed" ? "收获一棵" + names[r.tree] : "提前结束，下一次再生长"}${r.quick ? " · 体验树" : ""}</h3><p>${escape(r.goal || "给重要的事一点时间")} · ${r.quick ? "10秒体验" : r.minutes + "分钟计划"}</p></div><span>${date(r.finishedAt)}</span></div>`,
+              `<div class="history-row"><img src="/assets/${r.tree}.png" alt="${names[r.tree]}"><div><h3>${r.status === "completed" ? "收获一棵" + names[r.tree] : "提前结束，下一次再生长"}${r.quick ? " · 体验树" : ""}</h3><p>${escape(r.goal || "给重要的事一点时间")} · ${durationLabel(r)}</p></div><span>${date(r.finishedAt)}</span></div>`,
           )
           .join("")
       : '<div class="empty">还没有足迹。下一棵树会在这里等你。</div>';
@@ -469,7 +494,7 @@
         const raw = parseInvite($("#join-token").value);
         if (/^[a-f0-9]{64}$/.test(raw))
           throw new Error(
-            "这是设备同步码，请在「我的足迹」中使用；它不是森林邀请。",
+            "这不是森林邀请。跨设备同步请使用账号密码登录；加入伙伴需要森林邀请链接。",
           );
         const result = await request("invite_preview", { token: raw });
         inviteContext = raw;
@@ -510,27 +535,6 @@
         closeModal();
       });
   }
-  function restoreDevice(prefill = "") {
-    modal(
-      "连接到自己的另一台设备",
-      '<p>输入在你原设备生成的完整同步码。此操作会切换当前浏览器的森林身份，当前浏览器原有记录不会自动合并。</p><input id="device-code" aria-label="设备同步码" placeholder="64位设备同步码" autocomplete="off"><button class="primary" id="restore-device">连接我的身份</button><p class="subtle">不要使用伙伴的同步码。伙伴应各自拥有身份，通过森林邀请连接。</p>',
-    );
-    $("#device-code").value = prefill;
-    $("#restore-device").onclick = () =>
-      void run(async () => {
-        if (state.data?.active)
-          throw new Error("请先完成或结束当前浏览器的树，再切换身份。");
-        await request("device_restore", {
-          token: $("#device-code").value.trim().toLowerCase(),
-        });
-        dirtyPrefs = false;
-        remotePrefs = "";
-        await request("snapshot");
-        closeModal();
-        tab("plant");
-        toast("已连接到同一个身份，专注状态和森林会跨设备同步。");
-      });
-  }
   function exportRecords() {
     const cell = (v) =>
       '"' +
@@ -545,6 +549,7 @@
         "树种",
         "专注目标",
         "计划分钟",
+        "计时方式",
         "结果",
         "体验树",
       ],
@@ -554,6 +559,7 @@
         names[r.tree],
         r.goal,
         r.minutes,
+        r.mode==='stopwatch'?'正计时':'倒计时',
         r.status,
         r.quick ? "是" : "否",
       ]),
@@ -579,6 +585,7 @@
         render();
       }),
   );
+  $(".tree-options").innerHTML = plants.map((p) => `<button type="button" data-tree="${p.id}" aria-pressed="false"><img src="/assets/${p.id}.png" alt="" loading="lazy" width="120" height="100"><span>${p.name}</span><small>${p.group}</small><i aria-hidden="true">✓</i></button>`).join("");
   $$("[data-tree]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -595,13 +602,22 @@
     renderControls();
     tick();
   };
+  $("#goal-type").onchange = (e) => {
+    state.goalType = e.target.value;
+    savePrefs(); renderControls();
+    if (state.goalType === "自定义") $("#goal").focus();
+  };
+  $("#goal").oninput = (e) => { state.customGoal = e.target.value; savePrefs(); renderControls(); };
+  $$('[data-mode]').forEach(b=>b.onclick=()=>{state.mode=b.dataset.mode;dirtyPrefs=true;savePrefs();renderControls();tick();});
+  $('#finish-stopwatch').onclick=()=>void run(()=>request('finish_stopwatch',{id:state.data.active.id}));
   $("#plant-start").onclick = () =>
     void run(async () => {
       const r = await request("plant", {
         minutes: state.minutes,
         tree: state.tree,
         quick: $("#quick-demo").checked,
-        goal: $("#goal").value,
+        goal: state.goalType === "自定义" ? state.customGoal.trim() : state.goalType,
+        mode: state.mode,
       });
       dirtyPrefs = false;
       remotePrefs = "";
@@ -634,22 +650,28 @@
       "确认解除连接",
       () => request("leave_forest", { confirm: true }),
     );
-  $("#device-create").onclick = () =>
-    void run(async () => {
-      const r = await request("device_create");
-      modal(
-        "只给自己使用的设备同步码",
-        '<p>在另一台设备打开同一个网站，进入「我的足迹 → 我已有设备同步码」，粘贴这个同步码。</p><input id="my-device-code" readonly aria-label="我的设备同步码"><button class="primary" id="copy-device">复制设备同步码</button><p class="subtle">10分钟内有效，仅能使用一次。它可以登录你的身份，切勿发给伙伴。</p>',
-      );
-      $("#my-device-code").value = r.device.token;
-      $("#copy-device").onclick = () =>
-        void copy(
-          r.device.token,
-          $("#my-device-code"),
-          "已复制，请仅在你自己的设备上使用。",
-        );
-    });
-  $("#device-open").onclick = () => restoreDevice();
+  function accountModal(kind){
+    const register=kind==='register',change=kind==='password';
+    modal(change?'修改账号密码':register?'注册并保留当前森林':'登录你的森林',`<p>${change?'修改后，其他设备需要重新登录。':register?'当前森林、伙伴和所有足迹会保留在这个账号下。':'登录会切换到该账号的森林，当前访客记录不会自动合并。已有记录请先在原浏览器注册账号。'}</p><form id="account-form">${change?'<label>原密码<input id="auth-old" type="password" autocomplete="current-password" required></label>':'<label>账号名<input id="auth-name" autocomplete="username" autocapitalize="none" spellcheck="false" minlength="2" maxlength="24" required placeholder="中文、字母、数字均可"></label>'}<label>${change?'新密码':'密码'}<input id="auth-password" type="password" autocomplete="${register||change?'new-password':'current-password'}" required placeholder="请输入密码（不能为空）"></label>${register||change?'<label>确认密码<input id="auth-confirm" type="password" autocomplete="new-password" required></label>':''}<button class="primary" type="submit">${change?'保存新密码':register?'注册并保存森林':'登录'}</button></form><p class="subtle">请保存账号密码，目前暂不提供短信或邮件找回。</p>`);
+    if(!change){const switcher=document.createElement('button');switcher.className='text-button';switcher.textContent=register?'已有账号，去登录':'还没有账号？注册并保留当前森林';switcher.onclick=()=>accountModal(register?'login':'register');$('#modal-body').appendChild(switcher);}
+    $('#account-form').onsubmit=e=>{e.preventDefault();void run(async()=>{
+      const pass=$('#auth-password').value;if((register||change)&&pass!==$('#auth-confirm').value)throw Error('两次密码不一致。');
+      const payload=change?{oldPassword:$('#auth-old').value,password:pass}:{username:$('#auth-name').value,password:pass};
+      dirtyPrefs=false;remotePrefs='';lastActive=null;seenNotes=null;
+      await request('account_'+kind,payload);closeModal();tab('me');toast(register?'账号已建立，原有森林已保留。':change?'密码已更新，其他设备请重新登录。':'登录成功，森林已同步。');
+    });};
+  }
+  $('#account-register').onclick=()=>accountModal('register');$('#account-login').onclick=()=>accountModal('login');$('#account-password').onclick=()=>accountModal('password');
+  $('#iphone-configure').onclick=()=>{
+    if(!state.data?.me.account){accountModal('login');return;}
+    try{const saved=JSON.parse(sessionStorage.getItem('tp-iphone-config')||'null'),link=saved?new URL(saved.url):null;if(saved?.account===state.data.me.account&&saved.expiresAt===state.data.me.iphoneAutomation&&saved.expiresAt>Date.now()&&link.origin===location.origin&&link.pathname==='/iphone-focus'&&/^[a-f0-9]{64}$/.test(link.searchParams.get('key')||'')){window.openIphoneWizard({...saved,modal,copy,toast});return;}}catch(e){}
+    modal('生成 iPhone 自动化查询地址？','<p>新地址只查询你是否正在专注，不具有登录和读取记录的权限；90天有效。重新生成会停用旧地址，已有自动化需要更新。</p><button class="primary" id="iphone-create-confirm">生成查询地址</button>');
+    $('#iphone-create-confirm').onclick=()=>void run(async()=>{const r=await request('iphone_token_create');await request('snapshot');const saved={account:state.data.me.account,url:location.origin+'/iphone-focus?key='+r.automation.token,expiresAt:r.automation.expiresAt};try{sessionStorage.setItem('tp-iphone-config',JSON.stringify(saved));}catch(e){}window.openIphoneWizard({...saved,modal,copy,toast});});
+  };
+  $('#iphone-revoke').onclick=()=>confirm('停用 iPhone 自动化连接？','已有查询地址将立即失效，不影响森林账号和专注记录。','停用连接',()=>request('iphone_token_revoke'));
+  $('#iphone-install').onclick=()=>modal('把森林放到主屏幕','<p>在 Safari 打开本网站，点分享按钮，选择「添加到主屏幕」，确认名称为「同频森林」后添加。系统不会允许网页替你完成确认。</p><p>图标进入后，使用同一账号登录。不同浏览器或主屏幕模式可能需要分别登录。</p>');
+  $('#auth-open').onclick=()=>state.data?.me.account?tab('me'):accountModal('login');
+  $('#account-logout').onclick=()=>confirm('退出当前账号？','森林与专注记录会保留。正在进行的专注仍按服务器时间继续，重新登录即可恢复。','退出登录',async()=>{dirtyPrefs=false;remotePrefs='';lastActive=null;seenNotes=null;state.customGoal='';state.goalType='学习';await request('account_logout');savePrefs();});
   $("#rename").onclick = rename;
   $("#rename-profile").onclick = rename;
   $("#view-forest").onclick = () => tab("forest");
@@ -675,7 +697,7 @@
   $("#rules").onclick = () =>
     modal(
       "一片森林，各自生长",
-      "<p>森林最多容纳两位伙伴。邀请只用来加入同一片森林，此后各自选择树种和时长，随时开始，无需等待对方准备。</p><p>双方可查看彼此的种树状态、专注目标和收获。提前结束只影响自己的树；刷新、锁屏和暂时断网不会被当作放弃。倒计时以服务器截止时间校准，收获在联网确认后入林。</p><p>10秒体验树单独标记，不计入正式专注分钟。网页不能检测或拦截其他App，也不能证明真实注意力。消息在页面打开时同步，后台即时推送尚未接入。</p><p>身份保存在当前浏览器。用设备同步码可连接自己的手机或电脑；清除网站数据前请先在另一设备保留身份。网页加载和同步受中国大陆实际网络影响。</p>",
+      "<p>森林最多容纳两位伙伴。邀请只用来加入同一片森林，此后各自选择树种和时长，随时开始，无需等待对方准备。</p><p>双方可查看彼此的种树状态、专注目标和收获。提前结束只影响自己的树；刷新、锁屏和暂时断网不会被当作放弃。倒计时以服务器截止时间校准，收获在联网确认后入林。</p><p>10秒体验树单独标记，不计入正式专注分钟。网页不能检测或拦截其他App，也不能证明真实注意力。消息在页面打开时同步，后台即时推送尚未接入。</p><p>在「我的足迹」中注册账号可保留当前森林，再用同一账号密码登录手机或电脑。请保存好密码，目前暂无短信或邮件找回。正计时从零开始，手动完成收获，24小时自动保存。网页加载和同步受中国大陆实际网络影响。</p>",
     );
   document.addEventListener("keydown", (e) => {
     if ($("#modal").hidden) return;
@@ -713,6 +735,7 @@
     $("#connection-banner").hidden = false;
     renderConnection();
   });
+  const explorer = window.createForestExplorer($("#forest-explorer"), request, names, () => tab("plant"));
   setInterval(tick, 500);
   render();
   (async () => {
@@ -723,6 +746,8 @@
     if (invite) {
       history.replaceState({}, "", location.pathname);
       joinModal(invite);
+    } else if (query.get('setup')==='iphone') {
+      tab('me');$('#iphone-title').scrollIntoView();
     } else if (query.has("room")) {
       history.replaceState({}, "", location.pathname);
       toast("旧版房间邀请已升级，请让伙伴重新生成森林邀请。");

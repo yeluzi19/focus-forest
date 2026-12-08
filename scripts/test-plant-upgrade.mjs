@@ -1,0 +1,30 @@
+import { DatabaseSync } from 'node:sqlite';
+import { mkdtemp, readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createHash } from 'node:crypto';
+import assert from 'node:assert/strict';
+import { openDatabase } from '../server/database.mjs';
+import plants from '../worker/plants.js';
+const root = new URL('../', import.meta.url);
+const dir = await mkdtemp(join(tmpdir(), 'tongpin-plant-upgrade-'));
+const file = dir + '/forest.sqlite';
+const old = new DatabaseSync(file);
+old.exec('PRAGMA foreign_keys=ON; CREATE TABLE __forest_migrations(name TEXT PRIMARY KEY, sha256 TEXT NOT NULL)');
+for (const name of ['0000_forest.sql', '0001_shared_forest.sql']) {
+  const sql = await readFile(new URL('drizzle/' + name, root), 'utf8');
+  old.exec(sql); old.prepare('INSERT INTO __forest_migrations VALUES (?,?)').run(name, createHash('sha256').update(sql).digest('hex'));
+}
+old.exec("INSERT INTO forests VALUES ('f',1); INSERT INTO visitors VALUES ('u','旧用户',1,'{}'); INSERT INTO forest_members VALUES ('u','f',1)");
+const row = ['old-active','u','f','旧用户','sakura',25,0,'保留旧树',1,9999999999999,'growing',null];
+old.prepare('INSERT INTO plantings VALUES (?,?,?,?,?,?,?,?,?,?,?,?)').run(...row);old.close();
+const {sqlite} = await openDatabase(file);
+assert.deepEqual(Object.values(sqlite.prepare("SELECT * FROM plantings WHERE id='old-active'").get()),[...row,'countdown']);
+const insert='INSERT INTO plantings (id,uid,forest_id,grower,tree,minutes,quick,goal,started_at,ends_at,status,finished_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)';
+assert.throws(()=>sqlite.prepare(insert).run('duplicate',...row.slice(1)),/UNIQUE/);
+for(const p of plants)sqlite.prepare(insert).run(p.id,'u','f','旧用户',p.id,25,0,'',1,2,'completed',2);
+assert.throws(()=>sqlite.prepare(insert).run('bad','u','f','旧用户','unknown',25,0,'',1,2,'completed',2),/CHECK/);
+assert.equal(sqlite.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+assert.deepEqual(sqlite.prepare('PRAGMA foreign_key_check').all(),[]);sqlite.close();
+const reopened=await openDatabase(file);assert.equal(reopened.sqlite.prepare('SELECT count(*) AS n FROM plantings').get().n,13);reopened.sqlite.close();
+console.log('PASS upgrade: old active tree and identity preserved, 12 species accepted, constraints preserved, reopen is idempotent');

@@ -1,0 +1,6 @@
+{$FOREST_DOMAIN} {
+    encode zstd gzip
+    reverse_proxy forest:4180 {
+        header_up Host {host}
+    }
+}
